@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#14181a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="robots" content="noindex"><title>CONVO LAB</title>
+<style>
+:root{--bg:#14181a;--panel:#1d2326;--line:#2e373b;--text:#e6eae8;--dim:#93a09c;--green:#6fae8f;--out:#1f4d40;--in:#252d31}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}button:hover{border-color:var(--green)}:focus-visible{outline:2px solid var(--green)}
+.go{background:var(--green);color:#0f1c16;border-color:var(--green)}
+header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}header b{margin-right:auto;letter-spacing:.05em}
+main{max-width:1100px;margin:auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}.grid button{text-align:left;padding:16px}small{color:var(--dim)}
+.lab{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.top{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.av{width:38px;height:38px;border-radius:50%;background:var(--out);display:grid;place-items:center}
+#chat{height:52vh;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#101416}
+.m{max-width:80%;padding:7px 11px;border-radius:10px;background:var(--in);align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}
+.m.me{background:var(--out);align-self:flex-end}.m small{display:block;text-align:right;font-size:11px}
+.q{border-left:3px solid var(--green);padding-left:7px;color:var(--dim);font-size:13px}.note{align-self:center;color:var(--dim);font-size:13px;text-align:center}
+.walk .m{background:none;max-width:100%;align-self:stretch;border-left:3px solid var(--line);border-radius:0}.walk .m.me{border-color:var(--green)}
+.row{display:flex;gap:6px;padding:8px 10px;flex-wrap:wrap}.row input{flex:1;min-width:0}
+.coach{padding:14px;align-self:start;max-height:88vh;overflow:auto}.coach h3{margin:14px 0 4px;font-size:15px;color:var(--green)}
+.alt{display:block;width:100%;text-align:left;margin:5px 0}
+meter{width:100%;height:10px}svg{display:block;width:100%;height:auto}textarea{width:100%;min-height:130px}
+@media(max-width:760px){main{padding:8px}#chat{height:58dvh}input{font-size:16px}.lab{grid-template-columns:1fr}.coach{max-height:none}}
+</style></head><body>
+<header><b>CONVO LAB</b><button data-go="home">Dashboard</button><button data-go="history">History</button><button data-go="progress">Progress</button><button data-go="settings">Settings</button></header>
+<main id="app"></main>
+<script>
+const KEY='convolab1';
+const SAMPLE="I enjoy talking with you. Would you like to take a stroll and chat sometime?";
+function parseChat(txt){const out=[];for(const raw of String(txt).split(/\r?\n/)){
+ const l=raw.replace(/\u200e/g,''),m=l.match(/^(?:\[([^\]]+)\]|(\d[\d\/.]+, [^-]+) -)\s*([^:]+): (.*)$/);
+ if(m)out.push({who:m[3].trim().toLowerCase().includes(nm().toLowerCase())?'her':'me',t:m[4],q:null,ts:0,when:m[1]||m[2]});
+ else if(out.length&&l.startsWith('> '))out.at(-1).q=l.slice(2);
+ else if(out.length&&l.trim())out.at(-1).t+='\n'+l}
+ return out.slice(-80)}
+const nm=()=>S.name||'Sam';
+const MODES={continue:'Continue WhatsApp chat',accept:'They accept',unsure:'They are unsure',decline:'They decline',walk:'Physical meeting',awkward:'Awkward moments',flirt:'Flirting naturally',start:'Starting conversations'};
+let S={sessions:[],cur:null,history:'',endpoint:'',name:''};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY)))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=s=>document.querySelector(s);
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cur=()=>S.sessions.find(s=>s.id===S.cur);
+const pick=a=>a[Math.random()*a.length|0];
+let view='home',typing=null,quote=null,sug=0,flavor='';
+
+// ---- Her side (offline simulation). First matching intent wins. ----
+const R={
+greet:["Hello","Good evening","Good morning","Hi"],
+how:["I'm okay. You?","I'm okay","Fine. You?"],
+thanks:["No problem","Iss alright"],
+compliment:["Thank you","Thanks a lottt","Hmmm okay. Thank you"],
+laugh:["😂","Okayyy","Hmmm"],
+home:["Yeah, I'm going home","I'm not sure yet","I might stay a while. You?"],
+nerve:["No","Nothing","I don't understand"],
+school:["School was stressful. I'm just tired","It's going. I can't wait for the break honestly","Hmmm, some courses are not easy. You?"],
+child:["Hmmm, like?","I was quiet small 😂 You?"],
+music:["It depends. Why?","I like calm songs. What about you?"],
+food:["Don't remind me, I'm hungry","Anything nice 😂"],
+hypo:["I don't understand","Hmmm you answer first"],
+story:["Okayyy","Oh really?","Trueee","Hmmm for you"],
+ask:["Just ask","I'm not sure yet","Hmmm just say what you want to know","Like?"],
+other:["Okayyy","Hmmm","Yeah","Iss alright","I don't know about that"]};
+const INVITE={yes:["Yeah, that sounds nice.","Sure, when?","We could do that sometime.","Hmmm, okay. A short one 🙂"],
+maybe:["I'm not really sure.","Maybe sometime.","Let's see.","I'm quite occupied these days."],
+no:["Hmm, I don't think I can. But thanks for asking.","I'd rather we just chat for now, if that's okay.","No, I'm not really up for that. No hard feelings 🙂"]};
+const RE={home:/(going home|the break|travel|leaving)/i,nerve:/(strike a nerve|did i do|are you (angry|upset|mad)|reply was|what'?s up)/i,pressure:/(why not|please+|pls|just once|give me a chance|are you sure|but why|you never)/i,
+invite:/(meet|stroll|walk|hang ?out|see you|link up)/i,
+day:/(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|weekend|evening|afternoon|today)/i,
+place:/(library|cafeteria|café|cafe|faculty|field|gate|hostel|campus|garden|chapel|mosque)/i,
+greet:/^\s*(hi|hey+|hello|good (morning|afternoon|evening))\b/i,how:/how (are|far|was|is) (you|your)/i,thanks:/thank/i,
+compliment:/(pretty|beautiful|nice smile|cute|you look|enjoy(ed)? (talking|having|our))/i,
+school:/(school|course|class|exam|semester|study|lecture)/i,child:/(child|growing up|as a kid|primary|secondary)/i,
+music:/(music|song|movie|film|series|hobb|free time|read)/i,food:/(food|eat|rice|drink|snack)/i,
+hypo:/(would you rather|if you (could|were|had))/i,laugh:/(😂|🤣|lol|haha)/i};
+const intent=t=>Object.keys(RE).find(k=>RE[k].test(t))||(/\?/.test(t)?'ask':/\bi('m| am| was| have| once|)\b/i.test(t)?'story':'other');
+
+function fresh(s,list){const left=list.filter(x=>!s.used.includes(x));const r=pick(left.length?left:list);s.used.push(r);return r}
+function reply(s,text){
+ const i=intent(text);
+ if(s.stage==='declined'){
+  if(i==='pressure'||i==='invite'){s.stage='closed';return "I already said no. Please let it be."}
+  return fresh(s,["No worries 🙂","Alright, take care.","Okay, cool."])}
+ if(s.stage==='closed')return null;
+ if(s.stage==='asked'){
+  if(i==='pressure')return fresh(s,["I said I'm not sure. Let's leave it for now.","Hmmm. Don't rush me 😅"]);
+  const fixed={accept:'yes',unsure:'maybe',decline:'no'}[s.mode];
+  const out=fixed||(i==='invite'?pick(['yes','yes','maybe','maybe','no']):null);
+  if(out){s.stage={yes:'day',maybe:'unsure',no:'declined'}[out];return fresh(s,INVITE[out])}
+ }
+ if(s.stage==='unsure'&&(i==='invite'||i==='pressure'))return fresh(s,["Let's just see how things go.","I'll let you know when I'm less busy."]);
+ if(s.stage==='day'&&RE.day.test(text)){s.stage='place';return fresh(s,["That could work. Where were you thinking?","Hmmm, I should be free then. Where?"])}
+ if(s.stage==='place'&&RE.place.test(text)){s.stage='set';return fresh(s,["Okay, that's fine. Just not for too long, I have things to do.","Alright, see you there 🙂"])}
+ if(/\b(bye|good ?night|talk later|see you (later|soon))\b/i.test(text)){s.stage='closed';return fresh(s,["Alright, bye 🙂","Okay, talk later.","Goodnight."])}
+ let r=fresh(s,R[i]||R.other);
+ const her=s.msgs.filter(m=>m.who==='her').length;
+ if(her%4===3&&r.length<30)r+=pick([" So what do you do when you're not in class?"," What made you think of that?"," Anyway, how was your week?"]);
+ if(s.mode==='walk'){r=r.replace(/😂+|🤣/g,'*laughs*').replace(/😊|🙂|😅|😌/g,'*smiles*');
+  if(her%5===4)r+=pick([" *pauses* ...have you noticed how noisy that side of campus is?"," Oh, before I forget, I watched something funny yesterday."])}
+ return r}
+
+// Optional backend: POST {system, messages} and expect {reply}. Keep API keys on the server.
+async function herReply(s,text){
+ if(S.endpoint){try{
+  const res=await fetch(S.endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+   system:`Fictional practice role-play of ${nm()} (mode: ${MODES[s.mode]}). Plausible, not predictive. Reserved to playful, varied length, not always agreeable or romantic. Respect a "no". Past chat for tone:\n${S.history}`,
+   messages:s.msgs.filter(m=>m.who!=='note').map(m=>({role:m.who==='me'?'user':'assistant',content:m.t}))})});
+  const j=await res.json();if(res.ok&&j.reply)return j.reply}catch(e){}
+  s.msgs.push({who:'note',t:'Backend unavailable. Using offline simulation.'})}
+ return reply(s,text)}
+
+// ---- Coach ----
+function coach(s,t){
+ const words=t.trim().split(/\s+/).length,i=intent(t),q=t.includes('?'),good=[],bad=[],tips=[];
+ const push=i==='pressure'||(s.stage==='declined'&&i==='invite')||s.stage==='closed';
+ const rude=/(stupid|idiot|shut up|ugly|useless|dumb)/i.test(t),nervous=/(sorry|if you don'?t mind|i don'?t know|i guess|hope i'?m not|bothering)/i.test(t),
+ formal=/(kindly|i would like to|furthermore|esteemed|i trust)/i.test(t),many=(t.match(/\?/g)||[]).length>1;
+ if(q&&!many)good.push('One clear question gives them something easy to answer.');
+ if(/\bi\b|\bmy\b|\bi'/i.test(t))good.push('You shared something about yourself.');
+ if(RE.laugh.test(t))good.push('A light touch of humour.');
+ if(words<=30&&!formal)good.push('Short and natural.');
+ if(words>45){bad.push('Too long for chat.');tips.push('Keep one idea per message. Long blocks feel like pressure to reply at length.')}
+ if(many)tips.push('Several questions at once can feel like an interview. Ask one.');
+ if(nervous){bad.push('Sounds nervous or apologetic.');tips.push('Drop the extra apologies. Just say the thing.')}
+ if(formal){bad.push('Too formal.');tips.push('Write the way you talk.')}
+ if(!q&&words<4&&i!=='thanks')tips.push('This gives them little to work with. Add a detail or a small question.');
+ if(s.asked.includes(i)&&q&&!['ask','invite'].includes(i))tips.push('You already asked about this topic. Build on their answer or move on.');
+ if(q)s.asked.push(i);
+ if(push){bad.push('This pushes past their answer and can sound desperate.');tips.unshift('Accept their answer once, warmly, and stop asking. Their "no" or "not now" is enough.')}
+ if(i==='nerve'){bad.push('Asking if something is wrong over a short reply puts them on the spot.');tips.unshift('Short replies can be normal. Carry on lightly instead.')}
+ if(s.stage==='asked'&&!push)tips.unshift('Your invitation is still unanswered. In real life, wait for their reply first.')
+ if(rude)bad.push('This is disrespectful.');
+ if(!tips.length)tips.push('This works. Keep the same pace.');
+ const n=x=>Math.max(1,Math.min(10,x));
+ const sc={Naturalness:n(8-(formal?3:0)-(words>45?2:0)),Confidence:n(8-(nervous?3:0)-(push?4:0)),Engagement:n(5+(q?2:0)+(words>5?1:0)+(RE.laugh.test(t)?1:0)-(many?1:0)-(push?3:0)),Clarity:n(9-(words>45?3:0)-(many?1:0)),Respectfulness:n(10-(push?6:0)-(rude?8:0))};
+ s.scores.push(sc);
+ const tone=rude?'rude':push?'pressuring':nervous?'nervous':formal?'formal':RE.laugh.test(t)?'playful':'calm and confident';
+ return {good,bad,tips,tone,sc,hook:q||words>7}}
+function next(s){
+ if(s.stage==='asked')return 'Wait. Let them answer the invitation before adding anything.';
+ if(['declined','closed'].includes(s.stage))return 'Close politely or leave it there. Do not restart the invitation.';
+ if(s.stage==='unsure')return 'Say that is fine, then give it space.';
+ if(s.stage==='day')return 'Suggest one day, and leave room for another.';
+ if(s.stage==='place')return 'Suggest a public, easy spot on campus.';
+ const l=[...s.msgs].reverse().find(m=>m.who==='her');
+ if(l&&l.t.includes('?'))return 'Answer their question first, then add one small detail.';
+ if(l&&l.t.length<15)return 'Short reply, not a verdict. Share a small story or let a pause happen.';
+ return 'Follow up on something they just said.'}
+
+// ---- Suggestions: [natural, playful, confident] ----
+function ideas(s,topic){
+ if(topic)return["Random one: what were you like as a child?","Serious question 😂 would you rather lose your phone for a week or skip food for a day?","Tell me something you enjoy that people don't expect."];
+ if(s.stage==='declined'||s.stage==='closed')return["That's completely fine. Thanks for being honest.","No wahala 🙂 Enjoy the rest of your day.","I respect that. Take care."];
+ if(s.stage==='asked')return["No rush, just tell me when you've thought about it.","No pressure o, the stroll is not an exam 😂","Take your time. I'd just like to know you better."];
+ if(s.stage==='unsure')return["No problem, no pressure at all.","Fair enough 😂 your schedule is VIP.","That's fine. If you feel like it later, let me know."];
+ if(s.stage==='day')return["Would Saturday evening work for you?","When is your busy life giving you a break? 😂","Let's say Saturday evening. If not, pick a day that suits you."];
+ if(s.stage==='place')return["We could walk around the faculty area.","The cafeteria? In case the stroll needs snack support 😂","Let's meet by the library and walk from there."];
+ if(s.stage==='set')return["Cool. Looking forward to it.","Great. Come with your best stories 😂","Nice. I'll see you then."];
+ if(s.mode==='walk')return["How has your week been, honestly?","Quick test: what's the most overrated food on campus?","I'm glad we did this. It's easier to talk in person."];
+ if(s.mode==='start'||!s.msgs.length)return["Hey, how's your day going?","Hi 😂 I've come to disturb your peace small.","Hey, something today reminded me of our chat."];
+ if(s.mode==='flirt')return["I like talking with you.","You're dangerously easy to talk to 😂","I enjoy your company. I wanted you to know."];
+ if(s.mode==='awkward')return["I think we both ran out of words 😂","Okay, awkward silence champion: you or me?","Let's switch topic. What's been good this week?"];
+ return["That makes sense. What about you?","Okay, now I'm curious 😂 explain.","I get that. For me it's a bit different."]}
+function suggestions(s){
+ let l=ideas(s,flavor==='topic');
+ if(flavor==='angle')l=ideas(s,sug%2===0);
+ if(flavor==='playful')l=['closed','declined'].includes(s.stage)?[l[1]]:[l[1],l[1].replace(/[.?]?$/,m=>m+' 😂')].slice(0,1);
+ if(flavor==='casual')l=l.map(x=>x.replace(/I would/g,"I'd").replace(/That is/g,"That's").replace('completely ','').replace('I respect that.','I hear you.'));
+ if(flavor==='short')l=l.map(x=>x.match(/^[^.?!]+[.?!]?/)[0]);
+ return l}
+
+// ---- Sessions and views ----
+function start(mode){
+ const s={id:Date.now(),mode,msgs:[],used:[],asked:[],scores:[],coach:null,stage:'chat'};
+ const add=(who,t)=>s.msgs.push({who,t,ts:Date.now()});
+ if(['continue','accept','unsure','decline'].includes(mode)){s.msgs=parseChat(S.history);const l=s.msgs.at(-1);const invited=l&&l.who==='me'&&RE.invite.test(l.t);if(mode!=='continue'&&!invited)add('me',SAMPLE);if(!s.msgs.length)add('me',SAMPLE);const z=s.msgs.at(-1);if(z.who==='me'&&RE.invite.test(z.t))s.stage='asked';
+  const fixed={accept:'yes',unsure:'maybe',decline:'no'}[mode];
+  if(fixed){add('her',fresh(s,INVITE[fixed]));s.stage={yes:'day',maybe:'unsure',no:'declined'}[fixed]}}
+ if(mode==='walk'){add('note',`Late afternoon. You meet ${nm()} and start walking.`);add('her','Hey. *smiles* So... where are we walking to?')}
+ if(mode==='awkward'){add('her','Hmmm');add('note','The chat has gone quiet. Try to recover without forcing it.')}
+ if(mode==='flirt'){add('her',"You're funny sometimes 😂");add('note','Keep it light. One compliment, then let them respond.')}
+ if(mode==='start')add('note','You go first. Send an opener.');
+ S.sessions.unshift(s);S.cur=s.id;view='chat';quote=null;flavor='';save();render()}
+async function send(){
+ const s=cur(),t=$('#in').value.trim();if(!t||typing===s.id)return;
+ const c=coach(s,t);s.msgs.push({who:'me',t,ts:Date.now(),q:quote});quote=null;flavor='';
+ typing=s.id;s.coach=c;save();render();
+ await new Promise(r=>setTimeout(r,900+Math.random()*1400));
+ if(!S.sessions.includes(s)){typing=null;return}
+ const a=await herReply(s,t);
+ s.msgs.push(a?{who:'her',t:a,ts:Date.now()}:{who:'note',t:'The conversation has ended here. Restart to try again.'});
+ typing=null;save();if(view==='chat'){const d=$('#in').value;render();$('#in').value=d}}
+function chatView(s){
+ const walk=s.mode==='walk',c=s.coach;
+ const time=m=>new Date(m.ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+ const msgs=s.msgs.map((m,n)=>m.who==='note'?`<div class="note">${esc(m.t)}</div>`:`<div class="m ${m.who}" data-q="${n}">${m.q?`<div class="q">${esc(m.q)}</div>`:''}${walk?`<b>${m.who==='me'?'You':esc(nm())}:</b> `:''}${esc(m.t)}${walk?'':`<small>${m.ts?time(m):esc(m.when||'')}${m.who==='me'?(s.msgs.slice(n+1).some(x=>x.who==='her')?' <span style="color:#6cc4e8">✓✓</span>':' ✓✓'):''}</small>`}</div>`).join('');
+ const scene=walk?'<svg viewBox="0 0 600 90" role="img" aria-label="Campus path at dusk"><rect width="600" height="90" fill="#1b2a2d"/><circle cx="520" cy="24" r="12" fill="#c9b37a"/><path d="M30 60h90V30l-45-15-45 15z" fill="#33454a"/><path d="M0 90C150 50 380 60 600 72v18z" fill="#3b4a42"/><g fill="#48705c"><circle cx="220" cy="40" r="18"/><circle cx="400" cy="46" r="14"/></g><path d="M220 45v24M400 50v18" stroke="#6b5a45" stroke-width="4"/></svg>':'';
+ return `<div class="row"><select id="mode" aria-label="Mode" style="background:var(--panel);color:var(--text);padding:7px">${Object.entries(MODES).map(([k,v])=>`<option value="${k}"${k===s.mode?' selected':''}>${v}</option>`).join('')}</select><button data-act="restart">Restart scenario</button><button data-act="clear">Delete session</button></div>
+<div class="lab"><section class="box ${walk?'walk':''}">${scene}<div class="top"><div class="av">${esc(nm()[0].toUpperCase())}</div><div><b>${esc(nm())}</b><br><small>${typing===s.id?'typing…':walk?'walking with you':s.stage==='closed'?'last seen recently':'online'} (simulated)</small></div></div>
+<div id="chat">${msgs}${typing===s.id?'<div class="m">• • •</div>':''}</div>
+${quote?`<div class="row"><span class="q">${esc(quote.slice(0,80))}</span><button data-act="noq">Cancel reply</button></div>`:''}
+<div class="row"><input id="in" placeholder="${walk?'Say something':'Type a message'}" aria-label="Message"><button class="go" data-act="send">Send</button></div>
+<div class="row"><button data-f="base">What could I say next?</button><button data-f="angle">Give me another angle</button><button data-f="playful">Make it more playful</button><button data-f="casual">Make it less formal</button><button data-f="short">Make it shorter</button><button data-f="topic">Help me change the topic</button></div>
+${flavor?`<div class="row">${suggestions(s).map(x=>`<button class="alt" data-use="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:''}</section>
+<aside class="box coach"><b>Coach</b>${!c?'<p><small>Send a message to get feedback.</small></p>':`
+<h3>Your message</h3>Tone: ${c.tone}. ${c.hook?'It gives them something to reply to.':'It gives them little to respond to.'}<br>${c.good.map(x=>'✓ '+x).concat(c.bad.map(x=>'✗ '+x)).join('<br>')}
+<h3>How to improve</h3>${c.tips.join('<br>')}
+<h3>Other ways to reply now</h3>${ideas(s).map((x,n)=>`<button class="alt" data-use="${esc(x)}"><small>${['Natural','Playful','Confident'][n]} · tap to copy into input</small><br>${esc(x)}</button>`).join('')}
+<h3>Do next</h3>${next(s)}
+<h3>Practice scores</h3>${Object.entries(c.sc).map(([k,v])=>`${k} ${v}/10<meter max="10" value="${v}"></meter>`).join('')}<small>Rule-based practice hints. They don't measure their feelings.</small>`}</aside></div>`}
+function render(){
+ const a=$('#app'),s=cur();
+ if(view==='chat'&&s){a.innerHTML=chatView(s);$('#chat').scrollTop=1e6;return}
+ if(view==='history')a.innerHTML='<h2>Conversation history</h2><div class="grid">'+(S.sessions.map(x=>`<button data-open="${x.id}"><b>${MODES[x.mode]}</b><br><small>${new Date(x.id).toLocaleString()}, ${x.scores.length} sent by you</small></button>`).join('')||'<p>No sessions yet. Start one from the dashboard.</p>')+'</div>';
+ else if(view==='progress'){const all=S.sessions.flatMap(x=>x.scores);a.innerHTML=`<h2>Communication progress</h2>`+(all.length?`<p>${all.length} messages practised. Averages (last 10 in brackets):</p>`+Object.keys(all[0]).map(k=>{const av=l=>(l.reduce((t,x)=>t+x[k],0)/l.length).toFixed(1),recent=S.sessions.slice().reverse().flatMap(x=>x.scores).slice(-10);return `${k} ${av(all)} (${av(recent)})<meter max="10" value="${av(all)}"></meter>`}).join(''):'<p>Send a few practice messages and your averages show here.</p>')}
+ else if(view==='settings')a.innerHTML=`<h2>Settings</h2><p><input id="nm" placeholder="Their name, exactly as in the chat" value="${esc(S.name||'')}"></p><p>Paste an exported WhatsApp chat. It stays in this browser, and is only sent out if you add a backend below. The offline mode does not learn from it.</p><textarea id="hist" aria-label="Chat history">${esc(S.history)}</textarea><p><input id="ep" style="width:100%" placeholder="Optional backend URL, e.g. http://localhost:3000/chat" value="${esc(S.endpoint)}"></p><button class="go" data-act="saveset">Save settings</button> <button data-act="wipe">Erase all data</button>`;
+ else a.innerHTML=`<h2>What do you want to practise?</h2><p><small>A fictional rehearsal. The real person may answer very differently. Offline replies follow simple rules.</small></p><div class="grid">${[['continue','Continue WhatsApp Simulation','Pick up after your invitation'],['walk','Practise Physical Conversation','A casual campus stroll'],['awkward','Practise Handling Awkward Moments','Recover from a quiet chat'],['flirt','Practise Flirting Naturally','Light and respectful'],['start','Practise Starting Conversations','You send the opener']].map(([m,t,d])=>`<button data-mode="${m}"><b>${t}</b><br><small>${d}</small></button>`).join('')}<button data-go="history"><b>Conversation History</b><br><small>Reopen a saved session</small></button><button data-go="progress"><b>Communication Progress</b><br><small>Your average scores</small></button></div>`}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('button,[data-q]');if(!el)return;const d=el.dataset,s=cur();
+ if(d.go){view=d.go;render()}
+ else if(d.mode)start(d.mode);
+ else if(d.open){S.cur=+d.open;view='chat';quote=null;flavor='';save();render()}
+ else if(d.use){$('#in').value=d.use;$('#in').focus()}
+ else if(d.f){const t=$('#in').value;flavor=d.f;sug++;render();$('#in').value=t}
+ else if(d.q){quote=s.msgs[d.q].t;const t=$('#in').value;render();$('#in').value=t;$('#in').focus()}
+ else if(d.act==='send')send();
+ else if(d.act==='noq'){quote=null;render()}
+ else if(d.act==='restart'){S.sessions=S.sessions.filter(x=>x!==s);start(s.mode)}
+ else if(d.act==='clear'&&el.dataset.sure){S.sessions=S.sessions.filter(x=>x!==s);view='home';save();render()}
+ else if(d.act==='wipe'&&d.sure){S={sessions:[],cur:null,history:'',endpoint:'',name:''};save();view='home';render()}
+ else if(d.act==='clear'||d.act==='wipe'){d.sure=1;el.textContent='Tap again to confirm'}
+ else if(d.act==='saveset'){S.name=$('#nm').value.trim();S.history=$('#hist').value;S.endpoint=$('#ep').value.trim();save();el.textContent='Saved'}
+});
+document.addEventListener('change',e=>{if(e.target.id==='mode')start(e.target.value)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='in'&&!e.isComposing)send()});
+render();
+</script></body></html>
